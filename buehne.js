@@ -485,6 +485,12 @@ export function erzeugeBuehne(host, opt = {}) {
   }
   requestAnimationFrame(schleife);
   B.anhalten = () => { laeuft = false; };
+  /** zweite Bühne (großer Plan im Sucher, plan3d.js) wieder ganz freigeben: Haus, Texturen, Zeichenfläche */
+  B.entsorge = () => {
+    laeuft = false; B.onBild = null;
+    try { wegraeumen(); if (umgebung) umgebung.dispose(); pmrem.dispose(); ktx2.dispose(); steuer.dispose(); renderer.dispose(); renderer.forceContextLoss(); } catch (f) { /* schon weg */ }
+    renderer.domElement.remove();
+  };
 
   /* ---------- Bilder ---------- */
   /** kleines Bild einer Kamera (für Vorschau/Fotos): im selben Ablauf in eine Ecke zeichnen, abgreifen, Hauptbild neu zeichnen */

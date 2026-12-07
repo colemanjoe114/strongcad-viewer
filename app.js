@@ -1,11 +1,28 @@
 /* StrongCAD Viewer – Bedienung nach Entwurf A "Bühne" (teil-a.html), mit echtem 3D.
    Abläufe: 1 Start · 2 Ansicht · 3 Ebenen · 4 Bauteil · 5 Hineingehen (Raum wählen, dort gehen, Bild speichern) · 7 AR (nur iPhone/iPad).
-   Die früheren „Fotos“ sind im Hineingehen aufgegangen: jeder Raum mit Vorschaubild, unten eine Leiste zum Wechseln. */
+   Die früheren „Fotos“ sind im Hineingehen aufgegangen: jeder Raum mit Vorschaubild, unten eine Leiste zum Wechseln.
+   B3 (04.12.2026): Startseite B „Zwei Türen“ mit Projekten (start.js), Neues Projekt + GPS (projekt.js), Reiter „Haus | Aufmaß“,
+   Aufnahme-Kamera mit Geisterbild und Messwerten (aufnahme.js, Scheibe 3); Art wählen → Bereich festlegen (bereich.js, Scheibe 6) → Aufnahme.
+   Kundenlink zeigt weiter nur den Viewer. */
 import { erzeugeBuehne, glbKopf, KeinHaus } from "./buehne.js";
 import * as Speicher from "./speicher.js";
 import { istIOS, baueUsdz, oeffneQuickLook } from "./ar.js";
+import { ladeDaten, startHtml, projekteHtml, aufmassHtml, reiterHtml } from "./start.js";
+import { neuesProjekt } from "./projekt.js";
+import { oeffneSucher, freigabeLage, speicherZeile } from "./aufnahme.js";
+import { tastaturHalten } from "./tastatur.js";
+import { artenHtml, uebersichtHtml, ART } from "./aufmass.js";
+import { oeffneBereich } from "./bereich.js";
+import { oeffneMasse, hinweisVorFertig, stand as masseStand } from "./masse.js";
 
 const Q = new URLSearchParams(location.search);
+/* Kundenansicht: Haus per Link (#h=…&k=… bzw. #<name>.<schlüssel>) oder Haus.html mit eingebettetem Haus → nur der Viewer,
+   keine Projektliste, kein Aufmaß, kein Zurück, keine Reiter (Spec B3 1.11). */
+const LINK = new URLSearchParams(location.hash.slice(1));
+const KURZ = /^#([0-9a-f]{32})\.([A-Za-z0-9_-]{22,43})$/.exec(location.hash);
+if (KURZ) { LINK.set("h", new URL("h/" + KURZ[1] + ".scv", location.href).href); LINK.set("k", KURZ[2]); }
+const EINGEBETTET = document.getElementById("haus-glb");
+const KUNDE = !!((LINK.get("h") && LINK.get("k")) || EINGEBETTET);
 const app = document.getElementById("app");
 
 /* Gerät: Handy / Tablet / Rechner (für Prüfbilder per ?geraet= erzwingbar) */
@@ -16,6 +33,10 @@ const T = GERAET !== "rechner", HY = GERAET === "handy";
 const AR = istIOS();
 const MESSEN = Q.get("messen");
 app.dataset.geraet = GERAET;
+if (KUNDE) app.dataset.kunde = "1";
+/* Kein Netz: Zeile „Kein Netz – alles bleibt im Gerät“ auf Start und Aufmaß */
+const netz = () => app.classList.toggle("off", navigator.onLine === false);
+netz(); addEventListener("online", netz); addEventListener("offline", netz);
 /* Schmales Fenster (z. B. Browser am Rechner halb breit): Handy-Anordnung, damit nichts abgeschnitten wird */
 const breite = () => app.classList.toggle("schmal", GERAET !== "handy" && app.clientWidth < 700);
 breite();
@@ -49,18 +70,17 @@ app.innerHTML =
   '<div class="buehne"></div><div class="messprobe"></div>' +
   '<div class="marke" hidden></div><div class="ring" hidden></div>' +
   '<div class="karte" hidden role="dialog" aria-label="Bauteil"></div>' +
-  '<section class="start" aria-label="Start"><h1>StrongCAD Viewer</h1><p class="sub">Haus ansehen, hineingehen, im Raum zeigen.</p>' +
-  '<button class="gross" type="button" data-a="waehlen">Haus öffnen</button>' +
+  /* Kundenansicht: nur Laden und Fehler (kein Öffnen, keine Liste). Sonst: Startseite B in .seite */
+  '<section class="start" aria-label="Laden" hidden><h1>StrongCAD Viewer</h1><p class="sub">Haus wird geöffnet.</p><div class="ladebox">' +
+  '<div class="laden" hidden><div class="lt"></div><div class="balken"><i></i></div></div>' +
+  '<div class="fehler" role="alert" hidden></div></div></section>' +
   /* ohne accept-Filter: das iPhone kennt die Endung .glb nicht und graut solche Dateien in der Auswahl sonst aus
      (am iPhone ließ sich keine Datei öffnen). Ob es ein Haus ist, prüft glbKopf() nach der Auswahl. */
   '<input class="datei" type="file" hidden>' +
-  (T ? '<p class="shint">Aus WhatsApp oder Mail: Teilen › In Dateien sichern, dann hier öffnen.</p>'
-     : '<button class="ablage" type="button" data-a="waehlen">Datei hierher ziehen</button>') +
-  '<div class="laden" hidden><div class="lt"></div><div class="balken"><i></i></div></div>' +
-  '<div class="fehler" role="alert" hidden></div>' +
-  '<div class="zl" hidden>Zuletzt geöffnet</div><div class="zliste"></div></section>' +
-  '<div class="kopf" data-k="modell" hidden><button class="pille" type="button" data-a="start">' + IC.zur + "<span>Haus wechseln</span></button>" +
-  '<span class="pille titel"></span>' +
+  '<div class="seite" hidden></div>' +
+  '<div class="pblatt-hg" data-a="pzu" hidden></div><div class="pblatt" role="dialog" aria-label="Projekt wählen" hidden></div>' +
+  '<div class="kopf" data-k="modell" hidden>' + (KUNDE ? "" : '<button class="pille" type="button" data-a="start">' + IC.zur + "<span>Start</span></button>") +
+  '<span class="pille titel"></span>' + (KUNDE ? "" : '<div class="rzeile">' + reiterHtml("haus", true) + "</div>") +
   '<div class="seg" role="group" aria-label="Ansicht">' + ANS.map((a) => '<button type="button" data-a="ans:' + a[0] + '"><span class="lang">' + a[1] + '</span><span class="kurz">' + a[2] + "</span></button>").join("") + "</div></div>" +
   '<div class="kopf" data-k="innen" hidden><button class="pille" type="button" data-a="draussen">' + IC.zur + "<span>Nach draußen</span></button>" +
   '<button class="pille rechts" type="button" data-a="speichern">' + IC.sich + "<span>Bild speichern</span></button></div>" +
@@ -79,10 +99,15 @@ app.innerHTML =
 
 const $ = (s) => app.querySelector(s), $$ = (s) => Array.from(app.querySelectorAll(s));
 const w = $(".w"), bue = $(".buehne"), marke = $(".marke"), ring = $(".ring"), karte = $(".karte"), hint = $(".hinweis"), ht = $(".ht"),
-  toastEl = $(".toast"), start = $(".start"), dateiFeld = $(".datei"), laden = $(".laden"), fehlerEl = $(".fehler"), probe = $(".messprobe");
+  toastEl = $(".toast"), start = $(".start"), dateiFeld = $(".datei"), laden = $(".laden"), fehlerEl = $(".fehler"), probe = $(".messprobe"),
+  seite = $(".seite"), pblatt = $(".pblatt"), pblattHg = $(".pblatt-hg"), ladebox = $(".ladebox");
+w.classList.toggle("mitreiter", !KUNDE);
+/* Bildschirmtastatur: App-Höhe = sichtbare Höhe, Fenster bleibt oben (iPhone-Probe 04.12.: Seite sprang nach einem Vorschlag) */
+tastaturHalten(app);
 
 const B = erzeugeBuehne(bue, { mobil: T, schatten: MESSEN === "brille" || MESSEN === "handy" ? 2048 : MESSEN === "rechner" ? 4096 : undefined });
-const st = { modus: "start", ans: "aussen", blatt: "", sel: null, hint: false, raum: -1, name: "", eintrag: null, fotos: {}, raeume: [], vorher: null, usdz: null, beschaeftigt: false };
+const st = { modus: "start", ans: "aussen", blatt: "", sel: null, hint: false, raum: -1, name: "", eintrag: null, fotos: {}, raeume: [], vorher: null, usdz: null, beschaeftigt: false,
+  projekt: Speicher.merker("projekt") || Speicher.OHNE, daten: null, pblatt: false, formular: null, sucher: null };
 window.scv = { B, st };   /* nur für die eigene Prüfung (kopfloser Edge) */
 
 /* ---------- Hilfen ---------- */
@@ -100,22 +125,29 @@ function toast(t, dauer = 2800) {
 }
 const mm = (x) => String(Math.round(+x || 0));
 const m2 = (x) => ((+x || 0) / 1000).toFixed(2).replace(".", ",");
-const groesseText = (b) => (b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
-const datumText = (t) => { try { return new Date(t).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }); } catch (f) { return ""; } };
 
 /* ---------- Zustand anzeigen ---------- */
 function gehe(m) {
+  /* Aufnahme verlassen (✕, Reiter, Esc, Start): Kamera, GPS und Sensoren sofort aus – Fotos bleiben im Gerät */
+  if (st.sucher) { st.sucher.stop(); st.sucher = null; }
+  if (st.bereich) { st.bereich.stop(); st.bereich = null; }
+  if (st.masse) { st.masse.stop(); st.masse = null; }
+  /* Übersicht: Objekt-Adressen der Fotos freigeben */
+  if (st.fotoUrls) { st.fotoUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (f) { /* weg */ } }); st.fotoUrls = null; }
   const seen = Speicher.merker("hint:" + m);
-  st.modus = m; st.hint = m !== "start" && !seen && !MESSEN;
+  st.modus = m; st.hint = !!HINT[m] && !seen && !MESSEN;
   if (st.hint) Speicher.merker("hint:" + m, 1);
-  st.blatt = ""; waehleAb(); ring.hidden = true;
+  st.blatt = ""; st.pblatt = false; waehleAb(); ring.hidden = true;
 }
+const SEITEN = ["start", "aufmass", "neu", "aufnahme", "art", "bereich", "uebersicht", "masse"];
 function render() {
   w.dataset.modus = st.modus;
   w.classList.toggle("leer", !B.haus && !!bue.style.backgroundImage);
-  start.hidden = st.modus !== "start";
+  start.hidden = !(KUNDE && st.modus === "start");
+  seite.hidden = KUNDE || !SEITEN.includes(st.modus);
+  pblatt.hidden = pblattHg.hidden = !(st.pblatt && st.modus === "start");
   $$("[data-k]").forEach((e) => { e.hidden = e.dataset.k !== st.modus; });
-  hint.hidden = !(st.hint && st.modus !== "start"); ht.textContent = HINT[st.modus] || "";
+  hint.hidden = !(st.hint && HINT[st.modus]); ht.textContent = HINT[st.modus] || "";
   $$(".blatt").forEach((b) => b.classList.toggle("offen", st.modus === "modell" && st.blatt === b.dataset.b));
   $$(".leiste .lk[data-a^='blatt:']").forEach((b) => b.setAttribute("aria-pressed", String(st.blatt === b.dataset.a.split(":")[1])));
   $$(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.a === "ans:" + st.ans));
@@ -140,7 +172,8 @@ function ort() {
   const cw = karte.offsetWidth, ch = karte.offsetHeight;
   const l = klemme(p.x - cw / 2, 12, W - 12 - cw);
   let t = p.y > H * 0.5 ? p.y - ch - 28 : p.y + 28;
-  t = klemme(t, RAND.oben + 64, H - RAND.unten - 100 - ch);
+  const kopfEl = $('.kopf[data-k="modell"]'), unterKopf = kopfEl && kopfEl.offsetHeight ? kopfEl.offsetTop + kopfEl.offsetHeight + 10 : RAND.oben + 64;
+  t = klemme(t, unterKopf, H - RAND.unten - 100 - ch);
   karte.style.left = l + "px"; karte.style.top = t + "px";
   marke.style.left = p.x + "px"; marke.style.top = p.y + "px";
   marke.hidden = p.x < 0 || p.y < 0 || p.x > W || p.y > H;
@@ -228,7 +261,7 @@ function fotosImHintergrund() {
     const s = offen.shift();
     if (!s) {
       fotosLaufen = false;
-      Speicher.ergaenze(name, { fotos: st.fotos });
+      if (st.eintrag && st.eintrag.id) Speicher.ergaenze(st.eintrag.id, { fotos: st.fotos });
       return;
     }
     const a = B.augeVon(s);
@@ -287,7 +320,7 @@ async function kamera(knopf) {
 function zeigeLaden(anteil, text) {
   laden.hidden = anteil === null; fehlerEl.hidden = true;
   if (anteil !== null) { $(".laden .lt").textContent = text || ""; $(".balken i").style.width = Math.round(anteil * 100) + "%"; }
-  $$(".start .gross, .ablage").forEach((b) => { b.disabled = anteil !== null; });
+  $$(".seite .tuer, .seite [data-a='waehlen'], .seite [data-a='haus']").forEach((b) => { b.disabled = anteil !== null; });
 }
 function zeigeFehler(t) { zeigeLaden(null); fehlerEl.textContent = t; fehlerEl.hidden = false; }
 const pause = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -306,13 +339,30 @@ async function oeffne(quelle) {
     st.name = kopf.name; st.usdz = null; st.vorher = null; st.ans = "aussen"; st.raum = -1;
     const jetzt = Date.now();
     let eintrag = quelle.eintrag;
-    if (eintrag) { st.fotos = eintrag.fotos || {}; Speicher.ergaenze(eintrag.name, { geoeffnet: jetzt }); }
+    if (eintrag) { st.fotos = eintrag.fotos || {}; Speicher.ergaenze(eintrag.id, { geoeffnet: jetzt }); }
     else {
       st.fotos = {};
-      eintrag = { name: kopf.name, datei: quelle.blob, groesse: quelle.blob.size, datum: quelle.blob.lastModified || jetzt, geoeffnet: jetzt, vorschau: null, fotos: {} };
+      /* neue Datei gehört zum gewählten Projekt (Kundenlink: „Ohne Projekt“) */
+      eintrag = { name: kopf.name, datei: quelle.blob, groesse: quelle.blob.size, datum: quelle.blob.lastModified || jetzt, geoeffnet: jetzt, vorschau: null, fotos: {},
+        projekt: KUNDE ? Speicher.OHNE : st.projekt };
       await Speicher.speichere(eintrag);
     }
     st.eintrag = eintrag;
+    /* Umriss fürs Aufmaß (Bereich festlegen): Hüllmaß des Erdgeschosses, x nach Osten, y nach Süden (glTF z) – nur einmal je Haus */
+    if (!eintrag.umriss && !KUNDE) {
+      /* Scheibe 8: liegen im EG auch Terrasse, Carport oder Außenanlagen (EG-Fläche > 1,5 × OG-Fläche), gilt die OG-Hülle
+         (ANNAHME; Entwurf 7: EG 23,2 × 44,8 m, OG 13,7 × 12,8 m = Haus). Bezug = Ecke der Hülle in Weltmaß (für den 3D-Plan). */
+      const fl = (x) => (x.max.x - x.min.x) * (x.max.z - x.min.z), og = B.ebenen.find((e) => !e.eltern && /^(OG|Obergeschoss)$/i.test(e.name) && !e.box.isEmpty());
+      let bx = B.eg && !B.eg.box.isEmpty() ? B.eg.box : B.hausBox;
+      if (og && fl(bx) > 1.5 * fl(og.box)) bx = og.box;
+      const r2 = (v) => Math.round(v * 100) / 100;
+      const b = r2(bx.max.x - bx.min.x), t = r2(bx.max.z - bx.min.z);
+      if (b > 1 && t > 1 && b < 120 && t < 120) {
+        eintrag.umriss = [[0, 0], [b, 0], [b, t], [0, t]]; eintrag.umrissBezug = [r2(bx.min.x), r2(bx.min.z)];
+        /* abwarten: sonst überschreibt das spätere Speichern des Vorschaubilds (liest den alten Eintrag) den Umriss */
+        await Speicher.ergaenze(eintrag.id, { umriss: eintrag.umriss, umrissBezug: eintrag.umrissBezug });
+      }
+    }
     baueEbenen(); baueRaeume();
     zeigeLaden(null);
     gehe("modell"); mess(); B.groesse(W, H); B.ansicht("aussen", true);
@@ -321,40 +371,181 @@ async function oeffne(quelle) {
       await pause(); await pause();
       const v = B.aussenBlick();
       const bild = B.schnappschuss(v.auge, v.ziel, 640, 480, 40, true);
-      eintrag.vorschau = bild; Speicher.ergaenze(eintrag.name, { vorschau: bild });
+      eintrag.vorschau = bild; Speicher.ergaenze(eintrag.id, { vorschau: bild });
     }
-    zeigeListe();
   } catch (f) {
     if (f instanceof KeinHaus) console.warn(f.message); else console.error(f);
-    gehe("start"); render();
+    gehe("start"); render(); if (!KUNDE) await zeigeStart();
     zeigeFehler(f instanceof KeinHaus ? f.message : "Das Haus ließ sich nicht öffnen: " + (f && f.message ? f.message : f));
   } finally { st.beschaeftigt = false; }
 }
 
-async function zeigeListe() {
-  const liste = await Speicher.liste();
-  const box = $(".zliste");
-  $(".zl").hidden = !liste.length;
-  /* Start ohne geladenes Haus: großes Vorschaubild des zuletzt geöffneten Hauses */
-  if (!B.haus) { const v = liste.find((e) => e.vorschau); bue.style.backgroundImage = v ? "url(" + v.vorschau + ")" : ""; render(); }
-  box.innerHTML = liste.map((e) =>
-    '<div class="zrow" data-name="' + esc(e.name) + '"><button class="zo" type="button" data-a="zuletzt"><span class="th"' +
-    (e.vorschau ? ' style="background-image:url(' + e.vorschau + ')"' : "") + '></span><span class="ft"><b>' + esc(e.name) + "</b><i>" +
-    esc(datumText(e.datum) + " · " + groesseText(e.groesse || 0)) + "</i></span></button>" +
-    '<button class="x" type="button" data-a="entfernen" aria-label="Aus der Liste entfernen">' + IC.x + "</button></div>").join("");
+/* ---------- B3: Startseite, Projekt wählen, Aufmaß, Neues Projekt ---------- */
+async function holeDaten() {
+  st.daten = await ladeDaten(st.projekt);
+  if (st.daten.projekt.id !== st.projekt) { st.projekt = st.daten.projekt.id; Speicher.merker("projekt", st.projekt); }
+  return st.daten;
 }
-async function entferneEintrag(name, zeile) {
+async function zeigeStart() {
+  if (KUNDE) return;
+  const d = await holeDaten();
+  if (st.modus !== "start") return;          /* inzwischen weiter (z. B. Haus geöffnet) */
+  st.formular = null;
+  seite.innerHTML = startHtml(d, { geraet: GERAET });
+  const slot = seite.querySelector(".ladeslot"); if (slot) slot.appendChild(ladebox);
+  if (st.pblatt) pblatt.innerHTML = projekteHtml(d);
+  render();
+}
+async function zeigeAufmass() {
+  if (st.vorher) { B.ebenenSetzen(st.vorher); st.vorher = null; }
+  gehe("aufmass"); render();
+  const d = await holeDaten();
+  if (st.modus !== "aufmass") return;
+  seite.innerHTML = aufmassHtml(d, { geraet: GERAET });
+  render();
+  const spz = seite.querySelector(".spz");
+  if (spz) Promise.all([Speicher.speicherStand(false), Speicher.fotoMittel()]).then(([r, m]) => { if (st.modus === "aufmass" && spz.isConnected) spz.innerHTML = speicherZeile(r, m); });
+}
+/* Aufnahme (Sucher): neues Aufmaß im Projekt anlegen oder ein vorhandenes fortsetzen */
+function neueAufnahmeId() {
+  const d = new Date(), z = (n) => String(n).padStart(2, "0");
+  let r = ""; try { r = Array.from(crypto.getRandomValues(new Uint8Array(2)), (b) => b.toString(16).padStart(2, "0")).join(""); } catch (f) { r = Math.random().toString(16).slice(2, 6); }
+  return "a-" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()) + "-" + r;
+}
+/* „Was nimmst du auf?“ – a = Aufmaß, dessen Art geändert wird (nur bei 0 Fotos), sonst neues Aufmaß */
+async function zeigeArt(a) {
+  if (GERAET === "rechner" || KUNDE) return;
+  const d = st.daten || await holeDaten();
+  if (d.projekt.virtuell) { toast("Ein Aufmaß gehört zu einem Projekt – erst ein Projekt wählen oder anlegen."); return; }
+  st.artFuer = a || null;
+  gehe("art"); seite.innerHTML = artenHtml(d.projekt, a); render();
+}
+/* Art gewählt → Seite „Bereich festlegen“. Gespeichert wird erst mit „Aufnahme starten“ (Zurück ändert nichts). */
+async function artGewaehlt(art) {
+  const a = st.artFuer;
+  if (a && (await Speicher.fotoZahl(a.id)) > 0) { st.artFuer = null; toast("Art lässt sich nach dem ersten Foto nicht mehr ändern."); zeigeAufnahme(a.id); return; }
+  zeigeBereich(art, a);
+}
+/* Umriss fürs Haus: Projektpaket aus StrongCAD (projekt.umriss) → Haus-Datei des Projekts (beim Öffnen gemessen) → keiner (Hand-Rechteck) */
+function umrissFuer(d) {
+  const ok = (p) => Array.isArray(p) && p.length >= 3;
+  if (ok(d.projekt.umriss)) return { p: d.projekt.umriss, art: "projektpaket", quelle: "Projektpaket aus StrongCAD" };
+  const h = d.haeuser.find((x) => ok(x.umriss));
+  if (h) return { p: h.umriss, art: "haus-datei", quelle: "Haus-Datei „" + h.name + "“ (Hüllmaß Erdgeschoss)" };
+  return null;
+}
+async function zeigeBereich(art, a) {
+  const d = st.daten || await holeDaten();
+  st.artFuer = a || null;
+  gehe("bereich"); seite.innerHTML = ""; render();
+  const pid = d.projekt.id; st.handMass = st.handMass || {};
+  st.bereich = oeffneBereich(seite, { geraet: GERAET, projekt: d.projekt, art, umriss: umrissFuer(d), alt: a && a.bereich, altPlan: a && a.plan, toast,
+    hand: st.handMass[pid] || null, onHand: (m) => { st.handMass[pid] = m; },
+    onZurueck: () => zeigeArt(a || null),
+    /* Freigabe für Kompass/Neigung direkt aus dem Tipp auf „Aufnahme starten“ (iOS-Regel) */
+    onStart: (x) => { freigabeLage(); bereichFertig(art, a, x); } });
+}
+async function bereichFertig(art, a, x) {
+  const d = st.daten || await holeDaten();
+  if (a) {
+    if ((await Speicher.fotoZahl(a.id)) > 0) { st.artFuer = null; toast("Art lässt sich nach dem ersten Foto nicht mehr ändern."); zeigeAufnahme(a.id); return; }
+    a.art = art; a.bereich = x.bereich; a.plan = x.plan;
+    if (!(await Speicher.speichereAufnahme(a))) { toast("Aufmaß ließ sich im Gerät nicht speichern."); return; }
+  } else {
+    const jetzt = new Date(), z = (n) => String(n).padStart(2, "0");
+    a = { id: neueAufnahmeId(), projekt: d.projekt.id, name: "Aufmaß " + z(jetzt.getDate()) + "." + z(jetzt.getMonth() + 1) + ". " + z(jetzt.getHours()) + ":" + z(jetzt.getMinutes()),
+      art, n: 0, von: 0, fertig: false, angelegt: jetzt.getTime(), kamera: null, bereich: x.bereich, plan: x.plan };
+    if (!(await Speicher.speichereAufnahme(a))) { toast("Aufmaß ließ sich im Gerät nicht anlegen."); return; }
+  }
+  st.artFuer = null;
+  zeigeAufnahme(a.id, true);
+}
+async function zeigeAufnahme(id, neuArt) {
+  if (GERAET === "rechner" || KUNDE) return;
+  const d = st.daten || await holeDaten();
+  if (d.projekt.virtuell) { toast("Ein Aufmaß gehört zu einem Projekt – erst ein Projekt wählen oder anlegen."); return; }
+  const a = id ? await Speicher.holeAufnahme(id) : null;
+  if (!a) { if (id) toast("Dieses Aufmaß ist nicht mehr im Gerät."); else zeigeArt(null); return; }
+  if (a.fertig) { zeigeUebersicht(a.id); return; }
+  gehe("aufnahme"); seite.innerHTML = ""; render();
+  /* großer Plan als 3D-Haus (Scheibe 8): Haus-Datei des Projekts, bevorzugt die, aus der der Umriss stammt */
+  const hausDatei = d.haeuser.find((h) => h.datei && h.umriss) || d.haeuser.find((h) => h.datei) || null;
+  st.sucher = oeffneSucher(seite, { geraet: GERAET, aufnahme: a, projekt: d.projekt, reiter: reiterHtml("aufmass"), toast, onZurueck: zeigeAufmass, hausDatei,
+    onArt: (x) => zeigeArt(x), onFertig: (x) => zeigeUebersicht(x.id),
+    /* Pflichthinweis Prüfmaße (Scheibe 9): fehlen sie, Blatt mit „Jetzt messen“ / „Trotzdem fertig“ */
+    vorFertig: async (x) => {
+      if (!masseStand(x).fehlen) return true;
+      const w = await hinweisVorFertig(seite, x);
+      if (w === "messen") { zeigeMasse(x.id, "aufnahme"); return false; }
+      return w === "trotzdem";
+    } });
+  /* kurzer Rat je Art beim Start (nur ohne Fotos) */
+  if (neuArt && ART[a.art]) toast(ART[a.art].name + ": " + ART[a.art].hinweis, 5200);
+}
+/* Übersicht eines Aufmaßes (nach „Fertig“ bzw. fertiges Aufmaß antippen) */
+async function zeigeUebersicht(id) {
+  const d = st.daten || await holeDaten();
+  const a = await Speicher.holeAufnahme(id);
+  if (!a) { toast("Dieses Aufmaß ist nicht mehr im Gerät."); zeigeAufmass(); return; }
+  const fotos = await Speicher.fotosVon(id);
+  gehe("uebersicht");
+  st.fotoUrls = fotos.map((f) => (f.blob ? URL.createObjectURL(f.blob) : ""));
+  seite.innerHTML = uebersichtHtml(d.projekt, a, fotos.map((f, i) => ({ nr: f.nr, zeit: f.zeit, url: st.fotoUrls[i] })), { reiter: reiterHtml("aufmass"), rechner: GERAET === "rechner" });
+  render();
+}
+/* Seite „Prüfmaße“ (Scheibe 9): von „Fertig“ in der Aufnahme bzw. aus der Übersicht */
+async function zeigeMasse(id, von) {
+  const d = st.daten || await holeDaten();
+  const a = await Speicher.holeAufnahme(id);
+  if (!a) { toast("Dieses Aufmaß ist nicht mehr im Gerät."); zeigeAufmass(); return; }
+  gehe("masse"); seite.innerHTML = ""; render();
+  const zurueck = von === "aufnahme" && !a.fertig ? () => { freigabeLage(); zeigeAufnahme(id); } : () => zeigeUebersicht(id);
+  st.masse = oeffneMasse(seite, { aufnahme: a, projekt: d.projekt, von, toast, onZurueck: zurueck, onFertig: (x) => zeigeUebersicht(x.id) });
+  st.masseZurueck = zurueck;
+}
+async function weiterAufnehmen(id) {
+  const a = await Speicher.holeAufnahme(id); if (!a) return;
+  a.fertig = false; a.beendet = null;
+  await Speicher.speichereAufnahme(a);
+  zeigeAufnahme(id);
+}
+function zeigeNeu() {
+  st.pblatt = false; gehe("neu"); seite.innerHTML = ""; render();
+  st.formular = neuesProjekt(seite, {
+    geraet: GERAET, toast,
+    onFertig: (p) => { waehleProjekt(p.id); toast("Projekt angelegt – geht beim nächsten Abgleich an StrongCAD.", 3600); },
+    onAbbruch: () => { gehe("start"); zeigeStart(); },
+  });
+}
+function waehleProjekt(id) {
+  st.projekt = id; Speicher.merker("projekt", id); st.pblatt = false;
+  gehe("start"); zeigeStart();
+}
+/** Reiter „Haus“ bzw. Tür „Haus ansehen“: geladenes Haus dieses Projekts ohne Neuladen zeigen, sonst aus dem Gerät öffnen. */
+async function zeigeHaus(id) {
+  if (B.haus && st.eintrag && (!id || st.eintrag.id === id) && (st.eintrag.projekt || Speicher.OHNE) === st.projekt) {
+    gehe("modell"); mess(); B.groesse(W, H); B.ansicht(st.ans); render(); return;
+  }
+  const d = st.daten || await holeDaten();
+  const h = id ? await Speicher.hole(id) : d.haeuser[0] ? await Speicher.hole(d.haeuser[0].id) : null;
+  if (!h) { toast(id ? "Dieses Haus ist nicht mehr im Gerät gespeichert. Bitte die Datei neu öffnen." : "Noch kein Haus in diesem Projekt – auf der Startseite „Haus-Datei öffnen“."); return; }
+  if (st.modus !== "start") { gehe("start"); await zeigeStart(); }
+  if (h.datei) oeffne({ blob: h.datei, eintrag: h });
+  else zeigeFehler("Dieses Haus ist nicht mehr im Gerät gespeichert. Bitte die Datei neu öffnen.");
+}
+async function entferneEintrag(id, zeile) {
   if (zeile) { zeile.style.transform = "translateX(-110%)"; zeile.style.opacity = "0"; }
-  await Speicher.entferne(name);
-  setTimeout(zeigeListe, 200);
+  await Speicher.entferne(id);
+  if (st.eintrag && st.eintrag.id === id) st.eintrag = null;
+  setTimeout(zeigeStart, 200);
 }
 /* Wischen nach links entfernt einen Eintrag */
 let wisch = null;
-start.addEventListener("pointerdown", (ev) => {
+seite.addEventListener("pointerdown", (ev) => {
   const z = ev.target.closest(".zrow"); if (!z) return;
   wisch = { z, x: ev.clientX, y: ev.clientY, dx: 0, an: false };
 });
-start.addEventListener("pointermove", (ev) => {
+seite.addEventListener("pointermove", (ev) => {
   if (!wisch) return;
   const dx = ev.clientX - wisch.x, dy = ev.clientY - wisch.y;
   if (!wisch.an && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { wisch.an = true; wisch.z.classList.add("zieht"); }
@@ -366,11 +557,11 @@ const wischEnde = () => {
   z.classList.remove("zieht");
   if (an) {
     z.dataset.gewischt = "1"; setTimeout(() => { delete z.dataset.gewischt; }, 50);
-    if (dx < -Math.min(120, z.offsetWidth * 0.35)) entferneEintrag(z.dataset.name, z); else z.style.transform = "";
+    if (dx < -Math.min(120, z.offsetWidth * 0.35)) entferneEintrag(z.dataset.id, z); else z.style.transform = "";
   }
 };
-start.addEventListener("pointerup", wischEnde);
-start.addEventListener("pointercancel", wischEnde);
+seite.addEventListener("pointerup", wischEnde);
+seite.addEventListener("pointercancel", wischEnde);
 
 dateiFeld.addEventListener("change", () => {
   const f = dateiFeld.files && dateiFeld.files[0];
@@ -386,7 +577,9 @@ if (!T) {
   window.addEventListener("drop", (ev) => {
     ev.preventDefault(); tiefe = 0; app.classList.remove("ziehen");
     const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
-    if (f) { if (st.modus !== "start") { gehe("start"); render(); } oeffne({ blob: f }); }
+    if (!f || KUNDE || st.modus === "neu") return;
+    if (st.modus !== "start") { gehe("start"); render(); zeigeStart(); }
+    oeffne({ blob: f });
   });
 }
 
@@ -395,17 +588,34 @@ app.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-a]"); if (!b || !app.contains(b)) return;
   const a = b.dataset.a.split(":"), p = a[1];
   switch (a[0]) {
-    case "waehlen": fehlerEl.hidden = true; dateiFeld.click(); return;
-    case "zuletzt": {
-      const z = b.closest(".zrow"); if (z.dataset.gewischt) return;
-      Speicher.hole(z.dataset.name).then((e) => {
-        if (e && e.datei) oeffne({ blob: e.datei, eintrag: e });
-        else zeigeFehler("Dieses Haus ist nicht mehr im Gerät gespeichert. Bitte die Datei neu öffnen.");
-      });
+    case "waehlen": if (KUNDE) return; fehlerEl.hidden = true; dateiFeld.click(); return;
+    case "haus": { const z = b.closest(".zrow"); if (z && z.dataset.gewischt) return; zeigeHaus(b.dataset.id); return; }
+    case "keinhaus": {
+      const k = seite.querySelector(".keinhaus"); if (!k) return;
+      k.hidden = !k.hidden; b.setAttribute("aria-expanded", String(!k.hidden));
+      if (!k.hidden) try { k.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (f) { /* alt */ }
       return;
     }
-    case "entfernen": entferneEintrag(b.closest(".zrow").dataset.name, b.closest(".zrow")); return;
-    case "start": if (st.vorher) { B.ebenenSetzen(st.vorher); st.vorher = null; } gehe("start"); zeigeListe(); break;
+    case "entfernen": entferneEintrag(b.closest(".zrow").dataset.id, b.closest(".zrow")); return;
+    case "start": if (KUNDE) return; if (st.vorher) { B.ebenenSetzen(st.vorher); st.vorher = null; } gehe("start"); zeigeStart(); break;
+    case "aufmass": zeigeAufmass(); return;
+    case "reiter": if (p === "aufmass") { if (st.modus !== "aufmass" && st.modus !== "aufnahme") zeigeAufmass(); } else if (st.modus !== "modell") zeigeHaus(); return;
+    /* Freigabe für Kompass/Neigung direkt aus dem Tipp (iOS-Regel), dann Sucher */
+    case "aufnahme-neu": zeigeArt(null); return;
+    case "aufnahme": freigabeLage(); zeigeAufnahme(b.dataset.id); return;
+    /* Art wählen: Freigabe für Lage/Bewegung direkt im Tipp (iOS-Regel) */
+    case "art": freigabeLage(); artGewaehlt(b.dataset.art); return;
+    case "art-abbruch": zeigeAufmass(); return;
+    case "uebersicht": zeigeUebersicht(b.dataset.id); return;
+    case "masse": zeigeMasse(b.dataset.id, "uebersicht"); return;
+    case "art-zurueck": { const a = st.artFuer; st.artFuer = null; if (a) zeigeAufnahme(a.id); else zeigeAufmass(); return; }
+    case "weiter-aufnehmen": freigabeLage(); weiterAufnehmen(b.dataset.id); return;
+    case "senden-kommt": toast("Übertragen an StrongCAD kommt mit einer späteren Fassung. Die Fotos bleiben bis dahin im Gerät."); return;
+    case "projekte-start": gehe("start"); st.pblatt = true; zeigeStart(); return;   /* gehe() schließt Blätter, daher danach */
+    case "projekte": st.pblatt = true; if (st.daten) pblatt.innerHTML = projekteHtml(st.daten); render(); holeDaten().then((d) => { if (st.pblatt) pblatt.innerHTML = projekteHtml(d); }); return;
+    case "pzu": st.pblatt = false; break;
+    case "projekt": waehleProjekt(b.dataset.id); return;
+    case "neu": zeigeNeu(); return;
     case "ans": ansSetzen(p); break;
     case "blatt":
       st.blatt = st.blatt === p ? "" : p; waehleAb();
@@ -476,7 +686,15 @@ bue.addEventListener("wheel", () => { if (st.hint) { st.hint = false; hint.hidde
 const GEHEN = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
-    if (st.blatt) st.blatt = "";
+    if (st.pblatt) st.pblatt = false;
+    else if (st.modus === "neu" && st.formular) { st.formular.abbrechen(); return; }
+    else if (st.modus === "aufmass") { gehe("start"); zeigeStart(); return; }
+    else if (st.modus === "aufnahme") { if (!(st.sucher && st.sucher.esc())) zeigeAufmass(); return; }
+    else if (st.modus === "bereich") { if (st.bereich) st.bereich.esc(); return; }
+    else if (st.modus === "art") { const a = st.artFuer; st.artFuer = null; if (a) zeigeAufnahme(a.id); else zeigeAufmass(); return; }
+    else if (st.modus === "uebersicht") { zeigeAufmass(); return; }
+    else if (st.modus === "masse") { if (st.masseZurueck) st.masseZurueck(); return; }
+    else if (st.blatt) st.blatt = "";
     else if (st.sel) waehleAb();
     else if (!hint.hidden) st.hint = false;
     else if (st.modus === "innen") { zurueckZumModell(); return; }
@@ -540,10 +758,10 @@ if (MESSEN) {
     } catch (f) { console.error(f); pre.textContent = "Messung fehlgeschlagen: " + (f.message || f); window.__messErgebnis = { fehler: String(f.message || f) }; }
   })();
 } else {
-  render(); zeigeListe();
-  /* Haus.html (Viewer + Haus in einer Datei, umwandler/haus_html.py): das Haus steckt als Base64 in <script id="haus-glb"> */
-  const eingebettet = document.getElementById("haus-glb");
-  const LINK = new URLSearchParams(location.hash.slice(1));
+  render(); zeigeStart();
+  /* Haus.html (Viewer + Haus in einer Datei, umwandler/haus_html.py): das Haus steckt als Base64 in <script id="haus-glb">.
+     Kurzform des Links (Haus liegt neben dem Viewer): …/#<32 Hex-Zeichen Name>.<Schlüssel> → Datei /h/<Name>.scv (oben: LINK/KURZ) */
+  const eingebettet = EINGEBETTET;
   if (LINK.get("h") && LINK.get("k")) {
     holeVerschluesselt(LINK.get("h"), LINK.get("k")).then((blob) => oeffne({ blob }))
       .catch((f) => zeigeFehler("Das Haus aus dem Link ließ sich nicht öffnen: " + (f && f.message ? f.message : f) + ". Vielleicht wurde es entfernt oder der Link ist unvollständig."));

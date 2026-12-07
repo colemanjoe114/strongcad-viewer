@@ -1,8 +1,8 @@
 /* Offline-Speicher: App und Bausteine liegen im Gerät. Erst aus dem Netz (immer der neueste Stand), ohne Netz aus dem Speicher.
    Häuser (.glb) kommen per Datei und werden hier nie gespeichert. */
-const STAND = "scv-4";
+const STAND = "scv-17";
 const DATEIEN = [
-  "./", "index.html", "app.js", "buehne.js", "speicher.js", "ar.js", "messen.js", "stil.css", "manifest.webmanifest",
+  "./", "index.html", "app.js", "start.js", "projekt.js", "aufnahme.js", "pruefen.js", "aufmass.js", "plan.js", "bereich.js", "sperre.js", "fuehren.js", "plan3d.js", "masse.js", "zielmarken.html", "zielmarken.js", "adresse.js", "tastatur.js", "buehne.js", "speicher.js", "ar.js", "messen.js", "stil.css", "manifest.webmanifest",
   "symbol.svg", "symbol-180.png", "symbol-512.png",
   "lib/three/build/three.module.js",
   "lib/three/examples/jsm/controls/OrbitControls.js",

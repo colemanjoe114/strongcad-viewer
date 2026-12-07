@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Zielmarken M1–M8 (A4, 100 % drucken)</title>
+<style>
+/* Blätter wie Entwurf B+ (1181): eine Marke je A4-Blatt, 100 % drucken, 10-cm-Kontrollstrich */
+@page { size: A4 portrait; margin: 0; }
+html, body { margin: 0; }
+body { font: 500 15px/1.35 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: #e6ebee; color: #1c1f1b;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.kopf { position: sticky; top: 0; z-index: 2; background: rgba(238, 241, 238, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(20, 30, 20, .1); padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px; }
+.kopf .in { max-width: 210mm; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.kopf .tx { flex: 1 1 260px; font-size: 14px; color: #565d54; min-width: 0; }
+.kopf .tx b { display: block; color: #1c1f1b; font-size: 17px; }
+.kopf button { font: inherit; font-weight: 650; font-size: 16px; height: 48px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer; }
+.kopf .dr { background: #2f5d46; color: #fff; }
+.kopf .zu { background: rgba(20, 30, 20, .08); color: #1c1f1b; }
+#blaetter { padding-top: 14px; }
+.blatt { width: 210mm; height: 297mm; margin: 0 auto 14px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.15); box-sizing: border-box;
+  padding: 14mm 16mm 12mm; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.oben { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: .4mm solid #1c1f1b; padding-bottom: 3mm; }
+.nr { font-size: 30mm; font-weight: 800; line-height: .9; letter-spacing: -.5mm; }
+.wo { text-align: right; font-size: 4.2mm; line-height: 1.35; }
+.wo b { font-size: 5mm; }
+.ziel { flex: 1; display: flex; align-items: center; justify-content: center; }
+.ziel svg { width: 160mm; height: 160mm; display: block; }
+.strich { margin: 0 auto; width: 100mm; }
+.strich svg { width: 100mm; height: 12mm; display: block; }
+.strich div { font-size: 3.4mm; text-align: center; margin-top: 1mm; }
+.anl { margin-top: 5mm; border-top: .3mm solid #999; padding-top: 3mm; font-size: 3.5mm; line-height: 1.45; }
+.anl ol { margin: 0; padding-left: 5mm; }
+.fuss { position: absolute; bottom: 5mm; left: 16mm; right: 16mm; display: flex; justify-content: space-between; font-size: 2.8mm; color: #666; }
+/* schmaler Bildschirm: Blatt verkleinert ansehen (gedruckt wird immer 100 %) */
+@media screen and (max-width: 820px) { .blatt { zoom: .45; } }
+@media print {
+  body { background: #fff; }
+  .kopf { display: none; }
+  #blaetter { padding-top: 0; }
+  .blatt { margin: 0; box-shadow: none; zoom: 1; page-break-after: always; break-after: page; }
+  .blatt:last-child { page-break-after: auto; break-after: auto; }
+}
+</style>
+</head>
+<body>
+<div class="kopf"><div class="in"><div class="tx"><b>Zielmarken</b><span id="anzahl">8 Seiten A4</span>, eine Marke je Blatt. Drucken mit „Tatsächliche Größe / 100 %“, nicht „An Seite anpassen“. Danach den 10-cm-Kontrollstrich nachmessen.</div>
+<button class="zu" type="button" id="zurueck">Zurück zur App</button><button class="dr" type="button" id="drucken">Drucken</button></div></div>
+<div id="blaetter"></div>
+<script src="zielmarken.js"></script>
+</body>
+</html>
