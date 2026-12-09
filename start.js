@@ -3,6 +3,7 @@
    Dazu das Blatt „Projekt wählen“, die Seite „Aufmaß“ und die Reiter „Haus | Aufmaß“.
    Nur HTML-Bausteine und Daten – die Knöpfe (data-a) bedient app.js. */
 import * as Speicher from "./speicher.js";
+import { uebertragStand, projektStand, gesichertAktuell, kurzDatum } from "./protokoll.js";
 
 const I = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
 export const IC = {
@@ -45,6 +46,7 @@ function thumb(haeuser) {
   const h = haeuser.find((x) => x.vorschau);
   return h ? '<span class="th"' + vorschau(h) + "></span>" : '<span class="th kam-th">' + IC.ort + "</span>";
 }
+const abglTextMit = (p, aufn) => { const s = projektStand(p, aufn); return s ? '<span class="pk ' + s.k + '"></span>' + esc(s.t) : ""; };
 const abglText = (p) => (p.virtuell ? "" : p.abgleich === "ok" ? '<span class="pk ok"></span>abgeglichen' : '<span class="pk mi"></span>noch nicht in StrongCAD');
 
 /** Reiter „Haus | Aufmaß“ (an = "haus" | "aufmass") */
@@ -72,7 +74,8 @@ export function startHtml(d, o) {
     const u0 = p.umgebung || {}, u = Object.assign({}, u0, { an: u0.in_strongcad_laden != null ? u0.in_strongcad_laden : u0.an });
     stand = '<div class="liste" style="margin-top:10px">' +
       '<div class="zeile ruhig"><span class="th kam-th">' + IC.ort + '</span><span class="zt"><b>Baustelle</b><i>' + esc(p.adresse || "keine Adresse") + "</i><i>" + esc(lageText(p.lage)) + "</i></span></div>" +
-      '<div class="zeile ruhig"><span class="th kam-th">' + IC.sync + '</span><span class="zt"><b>Abgleich mit StrongCAD</b><i>' + abglText(p) + "</i></span></div>" +
+      /* Scheibe 10: Stand aus den Aufmaßen (Fotos noch nicht übertragen / gesichert <Datum>), Zeile öffnet die Abgleich-Seite */
+      '<button class="zeile" type="button" data-a="abgleich"><span class="th kam-th">' + IC.sync + '</span><span class="zt"><b>Abgleich mit StrongCAD</b><i>' + abglTextMit(p, d.aufnahmen) + "</i></span>" + IC.vor + "</button>" +
       '<div class="zeile ruhig"><span class="th kam-th">' + IC.welt + '</span><span class="zt"><b>Umgebung' + (u.an ? " · " + u.umkreis + " m" : "") + "</b><i>" +
       (u.an ? '<span class="pk gr"></span>wird in StrongCAD geladen, kommt beim Abgleich' : '<span class="pk gr"></span>nicht gewählt') + "</i></span></div></div>";
   }
@@ -93,7 +96,7 @@ export function startHtml(d, o) {
       '<span class="th"' + vorschau(h) + '></span><span class="zt"><b>' + esc(h.name) + "</b><i>Haus-Datei · " + esc(datumText(h.datum) + " · " + groesseText(h.groesse || 0)) + "</i></span></button>" +
       '<button class="x" type="button" data-a="entfernen" aria-label="Aus dem Gerät entfernen">' + IC.x + "</button></div>").join("") +
       d.aufnahmen.map((a) => '<button class="zeile" type="button" data-a="aufmass"><span class="th kam-th">' + IC.kam + '</span><span class="zt"><b>' + esc(a.name) + "</b><i>" +
-        (a.fertig ? '<span class="pk ok"></span>' : '<span class="pk mi"></span>') + esc(aufnahmeStand(a)) + "</i></span>" + IC.vor + "</button>").join("");
+        standPunkt(a) + esc(aufnahmeStand(a)) + "</i></span>" + IC.vor + "</button>").join("");
     inhalt = '<div class="liste">' + (leer ? '<div class="leer">Noch nichts da – Haus kommt aus StrongCAD, Aufmaße von hier.</div>' : zeilen) + oeffnen + "</div>";
   }
   const hilfe = rechner ? '<button class="ablage" type="button" data-a="waehlen">Datei hierher ziehen</button>'
@@ -119,10 +122,14 @@ export function projekteHtml(d) {
     '<div class="zl">Ohne Projekt</div><div class="liste">' + zeile(Speicher.OHNE_PROJEKT, ohne) + "</div>";
 }
 
+/** Farbpunkt zum Stand: grün nur, wenn fertig UND gesichert (bzw. bestätigt) */
+export const standPunkt = (a) => '<span class="pk ' + (a.fertig && uebertragStand(a).k === "ok" ? "ok" : "mi") + '"></span>';
+
 /** Stand eines Aufmaßes in Worten: „fertig“ / „in Arbeit · n von m“ / (ohne Plan, Scheibe 3) „in Arbeit · n Fotos“ */
 export function aufnahmeStand(a) {
-  if (a.fertig) return "fertig – noch nicht übertragen";
-  return "in Arbeit · " + (a.von ? (a.n || 0) + " von " + a.von : zahlWort(a.n || 0, "Foto", "Fotos"));
+  /* Scheibe 10: „Fotos noch nicht übertragen“ → „gesichert <Datum>“ (ZIP in Dateien gesichert, seitdem kein neues Foto) */
+  if (a.fertig) return "fertig – " + uebertragStand(a).t;
+  return "in Arbeit · " + (a.von ? (a.n || 0) + " von " + a.von : zahlWort(a.n || 0, "Foto", "Fotos")) + (gesichertAktuell(a) ? " · gesichert " + kurzDatum(a.gesichert.zeit) : "");
 }
 
 /** Seite „Aufmaß“ (Reiter): Liste der Aufmaße, Speicher im Gerät, „Neues Aufmaß beginnen“ (Handy/Tablet) */
@@ -130,7 +137,7 @@ export function aufmassHtml(d, o) {
   const p = d.projekt, rechner = o.geraet === "rechner";
   const zeilen = d.aufnahmen.map((a) => {
     const inhalt = '<span class="th kam-th">' + IC.kam + '</span><span class="zt"><b>' + esc(a.name) + "</b><i>" +
-      (a.fertig ? '<span class="pk ok"></span>' : '<span class="pk mi"></span>') + esc(aufnahmeStand(a)) + " · " + esc(datumText(a.angelegt)) + "</i></span>";
+      standPunkt(a) + esc(aufnahmeStand(a)) + " · " + esc(datumText(a.angelegt)) + "</i></span>";
     /* Computer: Übersicht (Fotos, Stand); Handy/Tablet: in Arbeit = weiter aufnehmen, fertig = Übersicht */
     return '<button class="zeile" type="button" data-a="' + (rechner ? "uebersicht" : "aufnahme") + '" data-id="' + esc(a.id) + '">' + inhalt + IC.vor + "</button>";
   }).join("");

@@ -23,6 +23,7 @@ import { Pruefer, bewerte, ANNAHME } from "./pruefen.js";
 import { ART } from "./aufmass.js";
 import { planAus, planFuersAufmass, lueckenZeilen, lueckeBlattHtml, luecken as lueckenVon, kurzName, seiteText, wegName, zonenVieleck } from "./sperre.js";
 import * as F from "./fuehren.js";
+import { Ausrichtung, GpsGlaetter, Pfeil, Takt, gpsPeilung, wrap180, AUSRICHTUNG } from "./ausrichtung.js";
 
 const COLMAP = [1920, 1440];          /* Bildgröße, mit der die COLMAP-Probe 1184 lief (60 Bilder) */
 const GEIST_VORGABE = 0.3, GEIST_MAX = 0.5, PX_JE_PROZENT = 6;
@@ -68,6 +69,8 @@ export function oeffneSucher(el, o) {
     sp: { belegt: null, frei: null, dauerhaft: null, angefragt: null }, warnZu: false,
     blatt: false, summe: 0, anz: 0,
     pr: new Pruefer(), m: null, erg: null, ergZeit: 0, halte: 0, richtung: 1, dreh: null, drehZeit: 0, takt: 0, versatz: [0, 0],
+    /* Auftrag 1212: Ausrichtung geglättet (ausrichtung.js), GPS geglättet, sanfter Pfeil, Anzeige-Zahlen höchstens 4×/s */
+    ar: new Ausrichtung(), gpsF: new GpsGlaetter(), gpsGlatt: null, gpsZeit: 0, pfeil: new Pfeil(), tAnz: new Takt(),
   };
 
   el.innerHTML = '<div class="su" data-s="aufnahme">' +
@@ -132,15 +135,20 @@ export function oeffneSucher(el, o) {
       t = "Noch " + (n === 1 ? "1 Foto" : n + " Fotos") + " hier · " + h.schritt + ": " + (h.hoch ? "höher" : "schräg");
     }
     else {
-      const p = F.peilung(pos, z);
-      /* steht der Geh-Pfeil mit seiner Meterzahl (aus der Bildüberdeckung), keine zweite Zahl aus dem Plan */
+      /* steht der Geh-Pfeil mit seiner Meterzahl (aus der Bildüberdeckung), keine zweite Zahl */
       const gehPfeil = !pfeilEl.hidden && !pfeilEl.classList.contains("nur-text");
-      t = "Weiter zu " + F.anzeigeName(z) + (gehPfeil ? " – dem Pfeil folgen" : " · ca. " + zahl(p.m, p.m < 10 ? 1 : 0) + " m");
-      if (s.ori && s.ori.kompass != null && p.m > 0.5) rot = (p.grad - s.ori.kompass + 360) % 360;
+      const n = F.anzeigeName(z), r = richtungZiel(pos, z);
+      /* Auftrag 1212: Richtungspfeil nur aus tauglichem GPS (draußen); Raum/Detail ohne GPS: „x° weiterdrehen“ relativ zum letzten Foto */
+      if (r && r.art === "drehen") t = "Zu " + n + ": " + (Math.abs(r.rest) <= AUSRICHTUNG.drehen_passt_grad ? "Richtung passt" : Math.round(Math.abs(r.rest)) + "° " + (r.rest > 0 ? "rechts" : "links") + " weiterdrehen");
+      else if (gehPfeil) t = "Weiter zu " + n + " – dem Pfeil folgen";
+      else if (r && r.art === "gps") t = "Weiter zu " + n + " · ca. " + zahl(r.m, r.m < 10 ? 1 : 0) + " m";
+      else t = "Ziel: " + n + " – im Plan antippen";
+      if (r && r.art === "gps" && s.ori && s.ori.kompass != null) rot = s.pfeil.ziel(wrap180(r.grad - s.ori.kompass), Date.now());
     }
     if (fzText.textContent !== t) fzText.textContent = t;
     fzPfeil.toggleAttribute("hidden", rot == null);     /* SVG kennt die Eigenschaft hidden nicht – Attribut setzen */
-    if (rot != null) fzPfeil.style.transform = "rotate(" + rot.toFixed(0) + "deg)";
+    if (rot == null) s.pfeil.aus();
+    else fzPfeil.style.transform = "rotate(" + rot.toFixed(1) + "deg)";     /* Winkel ohne Umbruch: nie eine 360°-Drehung */
     /* kleiner Umriss nur bei Änderung neu zeichnen */
     const key = (z ? z.id : "-") + "|" + (pos ? pos.id : "-") + "|" + P.map((q) => (q.frei ? (F.erledigt(q) ? "e" : q.gruen ? "t" : "o") : "x")).join("");
     if (mkSvg.dataset.k !== key) {
@@ -148,6 +156,29 @@ export function oeffneSucher(el, o) {
       mkSvg.setAttribute("viewBox", r.vb); mkSvg.innerHTML = r.g; mkSvg.dataset.k = key;
       mkKnopf.setAttribute("aria-label", "Plan groß – " + fertig + " von " + frei + " Standpunkten erledigt");
     }
+  }
+  /** Richtung zum Ziel (Auftrag 1212). Draußen (Haus/Wand/Bereich): aus dem geglätteten GPS, nur wenn es taugt (≤ 5 m, Abstand
+      > 2 × Genauigkeit) → { art: "gps", grad, m }. Raum/Detail grundsätzlich ohne GPS: Blick zur Mitte (Raum) bzw. zur Stelle
+      (Detail) am Ziel gegen den am letzten Standpunkt, abzüglich der seit dem letzten Foto gedrehten Grad (Kreisel derselben
+      Sitzung, sonst geglätteter Kompass) → { art: "drehen", rest } (+ = rechts). Sonst null. */
+  function richtungZiel(pos, z) {
+    if (a.art === "raum" || a.art === "detail") {
+      const L = s.letztes, g = L && L.ausrichtung_glatt, o2 = s.ori; if (!L || !o2) return null;
+      let gedreht = null;
+      if (g && g.rel_sitzung === o2.sitzung && g.rel_grad != null && o2.rel != null) gedreht = wrap180(o2.rel - g.rel_grad);
+      else { const k0 = g && g.kompass_grad != null ? g.kompass_grad : L.kompass_grad; if (k0 != null && o2.kompass != null) gedreht = wrap180(o2.kompass - k0); }
+      if (gedreht == null) return null;
+      const P = a.plan.punkte, d = a.art === "detail" && a.bereich && Array.isArray(a.bereich.detail) ? { x: a.bereich.detail[0], y: a.bereich.detail[1] }
+        : { x: P.reduce((t, q) => t + q.x, 0) / P.length, y: P.reduce((t, q) => t + q.y, 0) / P.length };
+      const soll = wrap180(F.peilung(z, d).grad - F.peilung(pos, d).grad);
+      return { art: "drehen", rest: wrap180(soll - gedreht) };
+    }
+    const g = s.gpsGlatt, um = a.bereich && a.bereich.umriss && a.bereich.umriss.p;
+    if (!g || Date.now() - s.gpsZeit > 10000 || !o.projekt || !o.projekt.lage) return null;
+    let mitte = null;
+    if (um && um.length) { const xs = um.map((p) => p[0]), ys = um.map((p) => p[1]); mitte = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; }
+    const r = gpsPeilung(g, o.projekt.lage, mitte, z);
+    return r ? Object.assign({ art: "gps" }, r) : null;
   }
   /** Fuß rechts: „3 / 5 Süd“ und „Reihe 1 von 2“ */
   function fussFuehrung() {
@@ -354,7 +385,9 @@ export function oeffneSucher(el, o) {
     const kl = "z2" + (!e || halten || s.speichert ? "" : " st-" + e.stufe), tx = !e || halten || s.speichert ? s.meldung : e.satz;
     if (z2.className !== kl) z2.className = kl;
     if (z2.textContent !== tx) z2.textContent = tx;
-    const ph = e ? e.punkte.map((p) => '<span class="' + (p.ok == null ? "na" : p.ok ? "ok" : "mi") + '">' + esc(p.text) + "</span>").join("") : "";
+    /* Auftrag 1212: unruhiger Kompass (Streuung 2 s > 15° oder Genauigkeit > 25°) – vorn im Band */
+    const ph = (s.ori && s.ori.unruhig ? '<span class="mi ku">Kompass unruhig – Handy kurz in einer 8 bewegen</span>' : "") +
+      (e ? e.punkte.map((p) => '<span class="' + (p.ok == null ? "na" : p.ok ? "ok" : "mi") + '">' + esc(p.text) + "</span>").join("") : "");
     if (zp.innerHTML !== ph) zp.innerHTML = ph;
     const gruen = !!(e && e.punkt);
     punktEl.hidden = !gruen;
@@ -398,12 +431,19 @@ export function oeffneSucher(el, o) {
     regler.setAttribute("aria-valuenow", String(p)); regler.setAttribute("aria-valuetext", "Geisterbild " + p + " %");
     regler.querySelector(".rt").textContent = "Geisterbild " + p + " %";
   }
+  /** geglättete Anzeige-Zahlen, höchstens 4× je Sekunde neu (Auftrag 1212) */
+  function anzeige() {
+    const o2 = s.ori;
+    return s.tAnz.wert(o2 ? { k: o2.kompass != null ? Math.round(o2.kompass) % 360 : null, n: o2.nicken, r: o2.rollen,
+      roh: o2.roh && o2.roh.kompass != null ? Math.round(o2.roh.kompass) % 360 : null, st: o2.streuung, q: o2.quelle } : null);
+  }
   function lageText() {
     const t = [];
     t.push(s.gps ? "GPS ±" + Math.round(s.gps.genau_m) + " m" : s.gpsFehler || "GPS sucht …");
-    if (s.ori && s.ori.kompass != null) t.push("Kompass " + Math.round(s.ori.kompass) + "°");
+    const w = anzeige();
+    if (w && w.k != null) t.push("Kompass " + w.k + "°");
     else t.push(lageFreigabe === "denied" ? "Kompass nicht freigegeben" : "Kompass –");
-    if (s.ori && s.ori.nicken != null) t.push("Neigung " + zahl(s.ori.nicken, 1) + "°");
+    if (w && w.n != null) t.push("Neigung " + zahl(w.n, 1) + "°");
     return t.join(" · ");
   }
   function zeichne() {
@@ -462,7 +502,7 @@ export function oeffneSucher(el, o) {
     const reicht = v ? Math.max(v[0], v[1]) >= COLMAP[0] && Math.min(v[0], v[1]) >= COLMAP[1] : null;
     const l = s.letztes;
     const dauer = s.sp.dauerhaft === true ? '<span class="ok">ja ✓</span>' : s.sp.dauerhaft === false ? '<span class="mi">nein – das Gerät darf die Fotos löschen</span>' : "vom Browser nicht gemeldet";
-    const z = (k, w) => "<div><span>" + k + "</span><b>" + w + "</b></div>";
+    const z = (k, w) => "<div><span>" + k + "</span><b>" + w + "</b></div>", w = anzeige();
     blatt.innerHTML = '<div class="bk"><div class="bt">Messwerte</div><button class="x" type="button" data-u="messzu" aria-label="Schließen">' + IX + "</button></div>" +
       '<div class="mw">' +
       z("Kamerabild", v ? v[0] + " × " + v[1] + " (" + zahl(v[0] * v[1] / 1e6, 1) + " MP)" : "–") +
@@ -474,8 +514,10 @@ export function oeffneSucher(el, o) {
       z("Speicher dauerhaft", dauer) +
       z("Speicher", (s.sp.belegt != null ? kb(s.sp.belegt) + " belegt" : "–") + " · " + (s.sp.frei != null ? kb(s.sp.frei) + " frei" : "–")) +
       z("GPS", s.gps ? "±" + zahl(s.gps.genau_m, 1) + " m" : esc(s.gpsFehler || "sucht …")) +
-      z("Kompass", s.ori && s.ori.kompass != null ? Math.round(s.ori.kompass) + "° (" + s.oriQuelle + ")" : lageFreigabe === "denied" ? "nicht freigegeben" : "keine Daten") +
-      z("Neigung", s.ori && s.ori.nicken != null ? "nicken " + zahl(s.ori.nicken, 1) + "° · rollen " + zahl(s.ori.rollen, 1) + "°" : "keine Daten") +
+      z("Kompass", w && w.k != null ? '<span class="mw-k">' + w.k + "°</span> geglättet · roh " + (w.roh != null ? w.roh + "°" : "–") + " (" + esc(w.q || s.oriQuelle) + ")" : lageFreigabe === "denied" ? "nicht freigegeben" : "keine Daten") +
+      z("Kompass ruhig", w && w.st != null ? "Streuung 2 s " + zahl(w.st, 0) + "°" + (s.ori && s.ori.kompassGenau != null ? " · Genauigkeit " + zahl(s.ori.kompassGenau, 0) + "°" : "") + (s.ori && s.ori.unruhig ? ' <span class="mi">unruhig</span>' : ' <span class="ok">✓</span>') : "–") +
+      z("GPS geglättet", s.gpsGlatt ? "±" + zahl(s.gpsGlatt.genau_m, 1) + " m aus " + s.gpsGlatt.n + " Lagen" + (s.gpsGlatt.verworfen ? ", " + s.gpsGlatt.verworfen + " Sprünge verworfen" : "") : "–") +
+      z("Neigung", w && w.n != null ? "nicken " + zahl(w.n, 1) + "° · rollen " + zahl(w.r, 1) + "°" : "keine Daten") +
       z("Kamera-Bezeichnung", esc((s.track && s.track.label) || "–")) +
       "</div>" + pruefZeilen(z) + (lageBraucht() && lageFreigabe !== "granted" ? '<button class="knopf zw" type="button" data-u="lage">Kompass und Neigung freigeben</button>' : "") +
       '<p class="ahinw">Für die Probe: Werte ablesen oder ein Bildschirmfoto machen; „Kamerabild“ zeigt, ob das Livebild für die Auswertung reicht.</p>';
@@ -567,7 +609,7 @@ export function oeffneSucher(el, o) {
     /* Prüfwerte des letzten Takts (höchstens ≈ 1 s alt), sonst jetzt messen */
     if (!s.m || Date.now() - s.ergZeit > 1000) pruefTakt();
     const pm = s.m, pe = s.erg, vorId = s.letztes ? s.letztes.id : null;
-    const lage = { gps: s.gps ? Object.assign({}, s.gps) : null, ori: s.ori ? Object.assign({}, s.ori) : null, quelle: s.oriQuelle };
+    const lage = { gps: s.gps ? Object.assign({}, s.gps) : null, ori: s.ori ? Object.assign({}, s.ori) : null, quelle: s.oriQuelle, gpsGlatt: s.gpsGlatt ? Object.assign({}, s.gpsGlatt) : null };
     try {
       if (!leinwand) leinwand = document.createElement("canvas");
       leinwand.width = w; leinwand.height = h;
@@ -587,9 +629,15 @@ export function oeffneSucher(el, o) {
       const foto = {
         id: Speicher.fotoId(a.id, nr), aufnahme: a.id, nr, datei: "fotos/" + Speicher.fotoId(a.id, nr) + ".jpg", blob, typ: "image/jpeg",
         breite: w, hoehe: h, groesse: blob.size, zeit: isoZeit(zeit), standpunkt: zq ? zq.id : null, reihe,
-        gps: lage.gps, kompass_grad: o2 && o2.kompass != null ? Math.round(o2.kompass * 10) / 10 : null, kompass_genau_grad: o2 && o2.kompassGenau != null ? o2.kompassGenau : null,
-        neigung: o2 && o2.nicken != null ? { nicken_grad: Math.round(o2.nicken * 10) / 10, rollen_grad: Math.round(o2.rollen * 10) / 10 } : null,
-        ausrichtung_roh: o2 ? { alpha: o2.alpha, beta: o2.beta, gamma: o2.gamma, quelle: lage.quelle, bildschirm_grad: o2.schirm } : null,
+        /* Rohwerte zum Auslösezeitpunkt (Kompass = Blickrichtung der Kamera, ungeglättet); Felder wie bisher */
+        gps: lage.gps, kompass_grad: o2 && o2.roh && o2.roh.kompass != null ? Math.round(o2.roh.kompass * 10) / 10 : null, kompass_genau_grad: o2 && o2.kompassGenau != null ? o2.kompassGenau : null,
+        neigung: o2 && o2.roh && o2.roh.nicken != null ? { nicken_grad: Math.round(o2.roh.nicken * 10) / 10, rollen_grad: Math.round(o2.roh.rollen * 10) / 10 } : null,
+        ausrichtung_roh: o2 ? { alpha: o2.alpha, beta: o2.beta, gamma: o2.gamma, quelle: lage.quelle, bildschirm_grad: o2.schirm, webkit_kompass_grad: o2.roh ? o2.roh.webkit : null } : null,
+        /* neu (Auftrag 1212): geglättete Werte (Kreis-Mittel, tau) + Kreisel-Kurs derselben Sitzung (für „weiterdrehen“) + GPS geglättet */
+        ausrichtung_glatt: o2 ? { kompass_grad: o2.kompass != null ? Math.round(o2.kompass * 10) / 10 : null, nicken_grad: o2.nicken != null ? Math.round(o2.nicken * 10) / 10 : null,
+          rollen_grad: o2.rollen != null ? Math.round(o2.rollen * 10) / 10 : null, streuung_grad: o2.streuung != null ? Math.round(o2.streuung * 10) / 10 : null, unruhig: !!o2.unruhig,
+          quelle: o2.quelle || null, tau_s: AUSRICHTUNG.tau_s, rel_grad: o2.rel != null ? Math.round(o2.rel * 10) / 10 : null, rel_quelle: o2.relQuelle || null, rel_sitzung: o2.sitzung } : null,
+        gps_glatt: lage.gpsGlatt,
         /* Live-Prüfung (Scheibe 4, Protokoll Abschnitt 2); Schwellen = ANNAHME, stehen in der Aufnahme unter „pruefung“ */
         ueberdeckung: pm && pm.bez ? { zu: vorId, wert: r3(pm.ueb), verfahren: "phase-160px", versatz_x: r3(pm.dx), versatz_y: r3(pm.dy), sicherheit: r3(pm.sicher) } : null,
         schaerfe: pm && pe ? { wert: Math.round(pm.schaerfe), ok: pe.werte.scharf, schwelle: ANNAHME.schaerfe_min } : null,
@@ -643,6 +691,7 @@ export function oeffneSucher(el, o) {
       if (navigator.geolocation) s.watch = navigator.geolocation.watchPosition((p) => {
         const c = p.coords;
         s.gps = { lat: c.latitude, lon: c.longitude, genau_m: Math.round((c.accuracy || 0) * 10) / 10, hoehe: c.altitude != null ? c.altitude : null };
+        s.gpsGlatt = s.gpsF.neu(s.gps, Date.now()); s.gpsZeit = Date.now();     /* gleitendes Mittel, Sprünge verworfen */
         s.gpsFehler = ""; lageNeu();
       }, (f) => { s.gpsFehler = f && f.code === 1 ? "GPS nicht freigegeben" : "kein GPS"; lageNeu(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
       else s.gpsFehler = "kein GPS";
@@ -655,27 +704,16 @@ export function oeffneSucher(el, o) {
   function aufBewegung(ev) {
     const r = ev.rotationRate; if (!r || (r.alpha == null && r.beta == null && r.gamma == null)) return;
     s.dreh = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0); s.drehZeit = Date.now();
+    s.ar.drehrate(s.dreh, s.drehZeit);
   }
+  /* Auftrag 1212: Rohwerte nicht mehr direkt anzeigen – ausrichtung.js rechnet die Blickrichtung der Kamera (auch senkrecht
+     gehalten), glättet Kompass/Nicken/Rollen als Kreis-Mittel und misst die Unruhe; s.ori = geglättet, s.ori.roh = Rohwerte */
   function aufAusrichtung(ev) {
-    if (ev.beta == null && ev.alpha == null) return;
-    const absolut = ev.type === "deviceorientationabsolute" || ev.absolute === true;
-    /* iPhone: webkitCompassHeading (magnetisch Nord); sonst absolutes alpha (gegen den Uhrzeiger) → Kompass = 360 − alpha */
-    let kompass = null, quelle = "";
-    if (ev.webkitCompassHeading != null) { kompass = ev.webkitCompassHeading; quelle = "iPhone-Kompass"; }
-    else if (absolut && ev.alpha != null) { kompass = (360 - ev.alpha) % 360; quelle = "absolut"; }
-    /* ein relatives Ereignis überschreibt einen echten Kompass nicht */
-    if (kompass == null && s.ori && s.ori.kompass != null && Date.now() - s.oriZeit < 2000) kompass = s.ori.kompass, quelle = s.oriQuelle;
     let schirm = 0; try { schirm = (screen.orientation && screen.orientation.angle) || window.orientation || 0; } catch (f) { schirm = 0; }
-    /* Neigung aus beta/gamma (Drehfolge Z-X'-Y'' laut W3C), unabhängig davon, wie das Gerät gehalten wird:
-       nicken = Höhenwinkel der Blickrichtung der Kamera (−z des Geräts), 0° = waagerecht, + = nach oben;
-       rollen = Drehung des Bildes um die Blickrichtung gegen die Waagerechte, je nach Bildschirmlage (hoch/quer). */
-    const R = Math.PI / 180, b = (ev.beta || 0) * R, g = (ev.gamma || 0) * R;
-    const nicken = Math.asin(Math.max(-1, Math.min(1, -Math.cos(b) * Math.cos(g)))) / R;
-    let rollen = Math.atan2(-Math.sin(g) * Math.cos(b), Math.sin(b)) / R - schirm;
-    rollen = ((rollen + 540) % 360) - 180;
-    s.ori = { alpha: ev.alpha, beta: ev.beta, gamma: ev.gamma, kompass, kompassGenau: ev.webkitCompassAccuracy != null ? ev.webkitCompassAccuracy : null,
-      nicken, rollen, schirm };
-    if (quelle) { s.oriQuelle = quelle; s.oriZeit = Date.now(); }
+    const r = s.ar.ereignis(ev, schirm, Date.now());
+    if (!r) return;
+    s.ori = r;
+    if (r.quelle) { s.oriQuelle = r.quelle; s.oriZeit = Date.now(); }
     lageNeu();
   }
   function lageAus() {

@@ -613,6 +613,9 @@ button.zeile:active, .zeile.sel { background: var(--ag); }
 .fp-t { fill: #fff; font-weight: 650; paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: .25px; }
 .su-band .z3w { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 1px; }
 .su-band .z3w .z3 { flex: 1 1 auto; min-width: 0; margin-top: 0; }
+/* GPS-Hilfe: Tippfläche 44 px nur über Innenabstand + negativen Rand – die Zeile selbst bleibt so hoch wie ohne Hinweis
+   (vorher setzte die Regel darüber margin-top: 0 und der Kopf wurde 13 px höher, Sucher verdeckt; 1210) */
+.su-band .z3w .z3.gps-hilfe { margin: -13px 0; }
 .su-band .su-fz { display: flex; flex: none; max-width: 75%; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; }
 .su-band .su-fz[hidden] { display: none; }
 .su-band .fz-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
@@ -681,3 +684,9 @@ button.zeile:active, .zeile.sel { background: var(--ag); }
 .mh .bt { padding-top: 10px; line-height: 1.25; }
 .mh-t { margin: 6px 4px 14px; font-size: 15px; line-height: 1.4; color: var(--l); }
 .mh .kn2q .knopf { flex: 1; }
+/* In Dateien sichern (Scheibe 10): Fortschritt im Blatt, Abgleich-Zeile mit „sichern“ */
+.zipbalken { height: 6px; margin: 0 4px 14px; border-radius: 3px; background: var(--li, rgba(127, 127, 127, .2)); overflow: hidden; }
+.zipbalken i { display: block; height: 100%; background: var(--ok); transition: width .2s; }
+.zipk:empty { display: none; }
+.zeile .sichern-t { flex: none; font-size: 14px; font-weight: 650; color: var(--ok); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zsich .zt b, .zsich .zt i { white-space: normal; }

@@ -1,7 +1,8 @@
 /* StrongCAD Viewer – Aufmaß: Art wählen („Was nimmst du auf?“, aus Spec-Scheibe 6 vorgezogen, 04.12.2026) und
    Übersicht eines Aufmaßes nach „Fertig“ (Art, Fotos, Dauer, Stand). Standpunkte/Bereich je Art kommen mit Scheibe 5–8,
    Übertragen an StrongCAD mit Scheibe 10. */
-import { IC, esc } from "./start.js";
+import { IC, esc, aufnahmeStand, standPunkt } from "./start.js";
+import { gesichertAktuell, kurzDatum } from "./protokoll.js";
 import { uebersichtZeilen } from "./masse.js";
 
 const I = (p) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + "</svg>";
@@ -53,15 +54,17 @@ export function uebersichtHtml(projekt, a, fotos, o = {}) {
     (o.reiter || "") + "</div><h1>" + esc(a.name) + '</h1><div class="sub">' + esc(projekt ? projekt.name : "") + "</div></div></div>" +
     '<div class="ain"><div class="mitte">' +
     '<div class="zl">Aufmaß</div><div class="liste">' +
-    z("Stand", a.fertig ? '<span class="pk ok"></span>fertig – noch nicht übertragen' : '<span class="pk mi"></span>in Arbeit') +
+    z("Stand", standPunkt(a) + esc(a.fertig ? aufnahmeStand(a) : "in Arbeit" + (gesichertAktuell(a) ? " · gesichert " + kurzDatum(a.gesichert.zeit) : ""))) +
     z("Art", art ? esc(art.name) : "nicht gewählt") +
     z("Fotos", zahlWort(fotos.length, "Foto", "Fotos")) +
     z("Dauer", dauerText(dauer) + (erstes ? " · " + esc(zeitText(erstes.zeit)) + (a.beendet ? " bis " + esc(zeitText(a.beendet)) : "") : "")) + "</div>" +
     '<div class="zl">Prüfmaße und Zielmarken</div><div class="liste">' +
     '<button class="zeile" type="button" data-a="masse" data-id="' + esc(a.id) + '"><span class="zt"><b>Prüfmaße</b><i>' + mz.masse + "</i><i>Zielmarken: " + mz.marken + "</i></span>" + IC.vor + "</button></div>" +
     '<div class="zl">Fotos</div>' + reihe +
-    '<p class="ahinw">Fotos bleiben im Gerät, bis sie an StrongCAD übertragen und dort bestätigt sind.</p></div></div>' +
+    '<p class="ahinw">„In Dateien sichern“ legt eine ZIP mit Fotos und Protokoll ab' + (o.rechner ? " (Herunterladen)" : " (Teilen › In Dateien sichern)") +
+    " – die Datei in StrongCAD laden. Fotos bleiben im Gerät, bis StrongCAD sie bestätigt hat.</p></div></div>" +
     '<div class="afuss"><div class="mitte kn2q">' +
-    '<button class="knopf zw" type="button" aria-disabled="true" data-a="senden-kommt">An StrongCAD senden – kommt noch</button>' +
+    /* Scheibe 10: ZIP-Ausgabe statt „kommt noch“ (Server-Weg erst nach Freigabe) */
+    '<button class="knopf' + (o.rechner ? "" : " zw") + '" type="button" data-a="sichern" data-id="' + esc(a.id) + '"' + (fotos.length ? "" : ' aria-disabled="true"') + ">In Dateien sichern</button>" +
     (o.rechner ? "" : '<button class="knopf" type="button" data-a="weiter-aufnehmen" data-id="' + esc(a.id) + '">Weiter aufnehmen</button>') + "</div></div></div>";
 }

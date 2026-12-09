@@ -14,6 +14,7 @@ import { tastaturHalten } from "./tastatur.js";
 import { artenHtml, uebersichtHtml, ART } from "./aufmass.js";
 import { oeffneBereich } from "./bereich.js";
 import { oeffneMasse, hinweisVorFertig, stand as masseStand } from "./masse.js";
+import { sichernAblauf, abgleichHtml } from "./abgleich.js";
 
 const Q = new URLSearchParams(location.search);
 /* Kundenansicht: Haus per Link (#h=…&k=… bzw. #<name>.<schlüssel>) oder Haus.html mit eingebettetem Haus → nur der Viewer,
@@ -132,6 +133,7 @@ function gehe(m) {
   if (st.sucher) { st.sucher.stop(); st.sucher = null; }
   if (st.bereich) { st.bereich.stop(); st.bereich = null; }
   if (st.masse) { st.masse.stop(); st.masse = null; }
+  if (st.sichern) { const z = st.sichern; st.sichern = null; z.stop(); }
   /* Übersicht: Objekt-Adressen der Fotos freigeben */
   if (st.fotoUrls) { st.fotoUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (f) { /* weg */ } }); st.fotoUrls = null; }
   const seen = Speicher.merker("hint:" + m);
@@ -139,7 +141,7 @@ function gehe(m) {
   if (st.hint) Speicher.merker("hint:" + m, 1);
   st.blatt = ""; st.pblatt = false; waehleAb(); ring.hidden = true;
 }
-const SEITEN = ["start", "aufmass", "neu", "aufnahme", "art", "bereich", "uebersicht", "masse"];
+const SEITEN = ["start", "aufmass", "neu", "aufnahme", "art", "bereich", "uebersicht", "masse", "abgleich"];
 function render() {
   w.dataset.modus = st.modus;
   w.classList.toggle("leer", !B.haus && !!bue.style.backgroundImage);
@@ -503,6 +505,26 @@ async function zeigeMasse(id, von) {
   st.masse = oeffneMasse(seite, { aufnahme: a, projekt: d.projekt, von, toast, onZurueck: zurueck, onFertig: (x) => zeigeUebersicht(x.id) });
   st.masseZurueck = zurueck;
 }
+/* Seite „Abgleich mit StrongCAD“ (Scheibe 10) */
+async function zeigeAbgleich() {
+  if (KUNDE) return;
+  gehe("abgleich"); render();
+  const d = await holeDaten();
+  if (st.modus !== "abgleich") return;
+  seite.innerHTML = abgleichHtml(d, { geraet: GERAET });
+  render();
+}
+/* „In Dateien sichern“: ZIP bauen, Teilen-Blatt bzw. Herunterladen; danach die Seite neu zeichnen (Stand „gesichert <Datum>“) */
+function sichern(id) {
+  if (!id || st.sichern) return;
+  const von = st.modus;
+  st.sichern = sichernAblauf(seite, id, { geraet: GERAET, toast, onFertig: (erg) => {
+    st.sichern = null;
+    if (erg !== "geteilt" && erg !== "geladen") return;
+    if (st.modus === "uebersicht" && von === "uebersicht") zeigeUebersicht(id);
+    else if (st.modus === "abgleich") zeigeAbgleich();
+  } });
+}
 async function weiterAufnehmen(id) {
   const a = await Speicher.holeAufnahme(id); if (!a) return;
   a.fertig = false; a.beendet = null;
@@ -610,7 +632,8 @@ app.addEventListener("click", (ev) => {
     case "masse": zeigeMasse(b.dataset.id, "uebersicht"); return;
     case "art-zurueck": { const a = st.artFuer; st.artFuer = null; if (a) zeigeAufnahme(a.id); else zeigeAufmass(); return; }
     case "weiter-aufnehmen": freigabeLage(); weiterAufnehmen(b.dataset.id); return;
-    case "senden-kommt": toast("Übertragen an StrongCAD kommt mit einer späteren Fassung. Die Fotos bleiben bis dahin im Gerät."); return;
+    case "sichern": if (b.getAttribute("aria-disabled") === "true") { toast("Noch keine Fotos in diesem Aufmaß."); return; } sichern(b.dataset.id); return;
+    case "abgleich": zeigeAbgleich(); return;
     case "projekte-start": gehe("start"); st.pblatt = true; zeigeStart(); return;   /* gehe() schließt Blätter, daher danach */
     case "projekte": st.pblatt = true; if (st.daten) pblatt.innerHTML = projekteHtml(st.daten); render(); holeDaten().then((d) => { if (st.pblatt) pblatt.innerHTML = projekteHtml(d); }); return;
     case "pzu": st.pblatt = false; break;
@@ -688,7 +711,7 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
     if (st.pblatt) st.pblatt = false;
     else if (st.modus === "neu" && st.formular) { st.formular.abbrechen(); return; }
-    else if (st.modus === "aufmass") { gehe("start"); zeigeStart(); return; }
+    else if (st.modus === "aufmass" || st.modus === "abgleich") { gehe("start"); zeigeStart(); return; }
     else if (st.modus === "aufnahme") { if (!(st.sucher && st.sucher.esc())) zeigeAufmass(); return; }
     else if (st.modus === "bereich") { if (st.bereich) st.bereich.esc(); return; }
     else if (st.modus === "art") { const a = st.artFuer; st.artFuer = null; if (a) zeigeAufnahme(a.id); else zeigeAufmass(); return; }
